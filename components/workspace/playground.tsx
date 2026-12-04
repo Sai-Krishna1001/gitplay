@@ -190,13 +190,13 @@ export function Playground() {
   const dragRef = useRef<{ startY: number; startHeight: number } | null>(null);
 
   const developer = sim.developers.find((item) => item.id === sim.activeDeveloperId) ?? sim.developers[0];
-  const repo = developer.repo;
-  const status = useMemo(() => getStatus(repo), [repo]);
-  const files = useMemo(() => workingFiles(repo), [repo]);
-  const aheadBehind = useMemo(() => upstreamStatus(repo), [repo]);
-  const trackedFile = selectedPath ? repo.workingTree[selectedPath] : undefined;
-  const selectedCommitData = selectedCommit ? repo.commits[selectedCommit] : null;
-  const committedPaths = openFiles.filter((path) => path in repo.workingTree);
+  const repo = developer?.repo;
+  const status = useMemo(() => (repo ? getStatus(repo) : null), [repo]);
+  const files = useMemo(() => (repo ? workingFiles(repo) : []), [repo]);
+  const aheadBehind = useMemo(() => (repo ? upstreamStatus(repo) : { ahead: 0, behind: 0 }), [repo]);
+  const trackedFile = repo && selectedPath ? repo.workingTree[selectedPath] : undefined;
+  const selectedCommitData = repo && selectedCommit ? repo.commits[selectedCommit] : null;
+  const committedPaths = repo ? openFiles.filter((path) => path in repo.workingTree) : [];
 
   const runCommand = useCallback(
     (command: string) => {
@@ -269,9 +269,9 @@ export function Playground() {
   }, [redo, setBottomTab, undo]);
 
   useEffect(() => {
-    if (!selectedPath || !(selectedPath in repo.workingTree)) return;
+    if (!repo || !selectedPath || !(selectedPath in repo.workingTree)) return;
     if (!openFiles.includes(selectedPath)) openFile(selectedPath);
-  }, [openFiles, openFile, repo.workingTree, selectedPath]);
+  }, [openFiles, openFile, repo?.workingTree, selectedPath]);
 
   function createFile() {
     const path = newFilePath.trim().replace(/^\/+/, "");
@@ -316,19 +316,31 @@ export function Playground() {
     });
   }
 
+  const completions = useMemo(
+    () => {
+      if (!repo) return [];
+      return [
+        ...Object.keys(repo.branches),
+        ...Object.keys(repo.tags),
+        ...files.map((file) => file.path),
+        ...Object.keys(repo.remotes),
+        ...Object.keys(repo.remoteRefs),
+        "origin/main",
+      ].filter(Boolean) as string[];
+    },
+    [files, repo],
+  );
+
+  if (!developer || !repo || !status) {
+    return (
+      <div className="flex h-[calc(100dvh-54px)] min-h-[520px] items-center justify-center bg-base text-ink-3">
+        No developer workspace is available.
+      </div>
+    );
+  }
+
   const promptName = `${developer.name.split(" ")[0]?.toLowerCase() ?? "dev"}@gitverse`;
   const promptPath = `${sim.projectName}${repo.head.type === "branch" ? ` (${repo.head.branch})` : " (detached)"}`;
-  const completions = useMemo(
-    () => [
-      ...Object.keys(repo.branches),
-      ...Object.keys(repo.tags),
-      ...files.map((file) => file.path),
-      ...Object.keys(repo.remotes),
-      ...Object.keys(repo.remoteRefs),
-      "origin/main",
-    ].filter(Boolean) as string[],
-    [files, repo.branches, repo.remotes, repo.remoteRefs, repo.tags],
-  );
 
   const contextPanel = (
     <div className="flex h-full min-h-0 flex-col">

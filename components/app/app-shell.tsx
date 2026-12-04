@@ -10,7 +10,7 @@ import {
   ChevronDown,
   ChevronRight,
   Command,
-  Compass,
+  Gamepad2,
   GitBranch,
   GraduationCap,
   Keyboard,
@@ -24,7 +24,12 @@ import {
 } from "lucide-react";
 import { cn, initials, pct } from "@/lib/utils";
 import { useSimulation } from "@/lib/store/simulation-store";
-import { useLearning, computeXp } from "@/lib/store/learning-store";
+import {
+  useLearning,
+  XP_PER_CHALLENGE,
+  XP_PER_LESSON,
+  XP_PER_SCENARIO,
+} from "@/lib/store/learning-store";
 import { levelForXp } from "@/lib/content/achievements";
 import { lessons } from "@/lib/content/lessons";
 import { scenarios } from "@/lib/content/scenarios";
@@ -61,27 +66,27 @@ interface NavItem {
 
 const navSections: { label: string; items: NavItem[] }[] = [
   {
-    label: "Workspace",
+    label: "Play",
     items: [
-      { href: "/", label: "Dashboard", icon: Compass, exact: true },
-      { href: "/playground", label: "Playground", icon: TerminalSquare },
-      { href: "/collaboration", label: "Collaboration", icon: Users },
+      { href: "/", label: "Quest hub", icon: Gamepad2, exact: true },
+      { href: "/playground", label: "Sandbox", icon: TerminalSquare },
+      { href: "/collaboration", label: "Team", icon: Users },
     ],
   },
   {
-    label: "Learn",
+    label: "Campaign",
     items: [
       { href: "/learn", label: "Learning path", icon: BookOpen },
       { href: "/scenarios", label: "Scenarios", icon: Boxes },
-      { href: "/challenges", label: "Challenges", icon: Sparkles },
+      { href: "/challenges", label: "Challenge arena", icon: Sparkles },
     ],
   },
   {
-    label: "Practice",
+    label: "Training",
     items: [
       { href: "/reference", label: "Command reference", icon: Command },
       { href: "/interview", label: "Interview mode", icon: GraduationCap },
-      { href: "/achievements", label: "Achievements", icon: Trophy },
+      { href: "/achievements", label: "Trophies", icon: Trophy },
     ],
   },
 ];
@@ -113,6 +118,16 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
   const completedLessons = useLearning((state) => state.completedLessons.length);
   const completedScenarios = useLearning((state) => state.completedScenarios.length);
   const solvedChallenges = useLearning((state) => state.solvedChallenges.length);
+  const sim = useSimulation((state) => state.sim);
+  const active =
+    sim.developers.find((developer) => developer.id === sim.activeDeveloperId) ?? sim.developers[0];
+
+  const xp =
+    completedLessons * XP_PER_LESSON +
+    completedScenarios * XP_PER_SCENARIO +
+    solvedChallenges * XP_PER_CHALLENGE;
+  const level = levelForXp(xp);
+  const levelPct = pct(xp - level.min, level.max - level.min);
 
   const badges: Record<string, string> = {
     "/learn": `${completedLessons}/${lessons.length}`,
@@ -124,6 +139,35 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
     <div className="flex h-full flex-col">
       <div className="flex h-[54px] shrink-0 items-center px-4">
         <Brand />
+      </div>
+      <div className="px-2.5 pb-3">
+        <div className="relative overflow-hidden rounded-xl border border-line bg-linear-to-br from-accent/[0.08] via-surface-2/60 to-surface/60 p-2.5">
+          <div className="pointer-events-none absolute -right-8 -top-10 size-24 rounded-full bg-accent/10 blur-[30px]" />
+          <div className="relative flex items-center gap-2">
+            <span
+              className="grid size-8 place-items-center rounded-lg text-[10px] font-semibold text-[#07100c]"
+              style={{ background: active?.color ?? "var(--accent)" }}
+            >
+              {initials(active?.name ?? "GitVerse")}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[11.5px] font-medium leading-tight text-ink">
+                {active?.name ?? "Player one"}
+              </p>
+              <p className="font-mono text-[8px] uppercase tracking-[0.12em] text-ink-3">
+                Level {level.level} · {level.label}
+              </p>
+            </div>
+            <span className="grid size-6 place-items-center rounded-md border border-accent/25 bg-accent/10 font-mono text-[9px] text-accent">
+              {level.level}
+            </span>
+          </div>
+          <Progress value={levelPct} className="relative mt-2 h-1" />
+          <div className="relative mt-1 flex items-center justify-between font-mono text-[7.5px] text-ink-3">
+            <span>{xp} XP</span>
+            <span>{Math.max(0, level.max - xp)} to next</span>
+          </div>
+        </div>
       </div>
       <nav className="flex-1 overflow-y-auto px-2.5 pb-4 pt-1" aria-label="Primary">
         {navSections.map((section) => (
@@ -143,12 +187,15 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
                     onClick={onNavigate}
                     aria-current={active ? "page" : undefined}
                     className={cn(
-                      "group flex items-center gap-2.5 rounded-lg px-2.5 py-[7px] text-[12.5px] transition-colors",
+                      "group relative flex items-center gap-2.5 rounded-lg px-2.5 py-[7px] text-[12.5px] transition-colors",
                       active
                         ? "bg-accent/[0.09] text-ink shadow-[inset_0_0_0_1px_rgba(62,224,161,0.16)]"
                         : "text-ink-2 hover:bg-surface-2 hover:text-ink",
                     )}
                   >
+                    {active && (
+                      <span className="absolute left-0 top-1/2 h-4 w-[2px] -translate-y-1/2 rounded-r-full bg-accent shadow-[0_0_8px_var(--accent)]" />
+                    )}
                     <Icon
                       className={cn(
                         "size-[15px] shrink-0 transition-colors",
@@ -268,19 +315,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const resetSimulation = useSimulation((state) => state.resetSimulation);
   const lastResult = useSimulation((state) => state.lastResult);
 
-  const xp = computeXp({
-    completedLessons: Array.from({ length: completedLessons }, (_, i) => String(i)),
-    completedScenarios: Array.from({ length: completedScenarios }, (_, i) => String(i)),
-    solvedChallenges: Array.from({ length: solvedChallenges }, (_, i) => String(i)),
-  });
+  const xp =
+    completedLessons * XP_PER_LESSON +
+    completedScenarios * XP_PER_SCENARIO +
+    solvedChallenges * XP_PER_CHALLENGE;
   const level = levelForXp(xp);
   const levelPct = pct(xp - level.min, level.max - level.min);
 
   const crumbs = useMemo(() => {
     const segments = pathname.split("/").filter(Boolean);
-    if (segments.length === 0) return [{ label: "Dashboard", href: "/" }];
+    if (segments.length === 0) return [{ label: "Quest hub", href: "/" }];
     const labels: Record<string, string> = {
-      playground: "Playground",
+      playground: "Sandbox",
       learn: "Learning path",
       scenarios: "Scenarios",
       challenges: "Challenges",
@@ -454,7 +500,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         )}
 
-        <main className="min-w-0 flex-1">{children}</main>
+        <main key={pathname} className="page-enter min-w-0 flex-1">
+          {children}
+        </main>
       </div>
 
       <CommandPalette

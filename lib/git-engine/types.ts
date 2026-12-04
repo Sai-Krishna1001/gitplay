@@ -313,6 +313,7 @@ export interface GitEvent {
   paths?: string[];
   branch?: string;
   commit?: string;
+  tag?: string;
   target?: "working" | "index" | "local" | "remote" | "graph";
 }
 

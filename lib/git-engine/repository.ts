@@ -452,7 +452,12 @@ function checkoutConflicts(
   const current = headFiles(repo);
   const blocked: string[] = [];
   const collisions: string[] = [];
-  const paths = new Set([...Object.keys(current), ...Object.keys(target), ...Object.keys(repo.index)]);
+  const paths = new Set([
+    ...Object.keys(current),
+    ...Object.keys(target),
+    ...Object.keys(repo.index),
+    ...Object.keys(repo.workingTree),
+  ]);
 
   for (const path of paths) {
     const currentContent = current[path];
@@ -461,18 +466,57 @@ function checkoutConflicts(
     const workingContent = repo.workingTree[path];
     const targetDiffers = currentContent !== targetContent;
     if (!targetDiffers) continue;
-    if (indexContent !== currentContent || (workingContent !== undefined && workingContent !== currentContent)) {
+    if (indexContent !== currentContent || workingContent !== currentContent) {
       blocked.push(path);
     }
   }
 
-  for (const path of Object.keys(repo.workingTree)) {
-    if (path in current) continue;
-    if (path in target && repo.workingTree[path] !== target[path]) {
+  for (const path of paths) {
+    if (path in current || !(path in target)) continue;
+    const stagedContent = repo.index[path];
+    const workingContent = repo.workingTree[path];
+    if (
+      (Object.prototype.hasOwnProperty.call(repo.index, path) && stagedContent !== target[path]) ||
+      (Object.prototype.hasOwnProperty.call(repo.workingTree, path) && workingContent !== target[path])
+    ) {
       collisions.push(path);
     }
   }
   return { blocked, collisions };
+}
+
+function checkoutState(repo: GitRepository, target: FileMap, force = false) {
+  const current = headFiles(repo);
+  const index = { ...target };
+  const workingTree = { ...target };
+  const paths = new Set([
+    ...Object.keys(current),
+    ...Object.keys(target),
+    ...Object.keys(repo.index),
+    ...Object.keys(repo.workingTree),
+  ]);
+
+  for (const path of paths) {
+    const currentContent = current[path];
+    if (currentContent === target[path]) {
+      if (!force) {
+        if (Object.prototype.hasOwnProperty.call(repo.index, path)) index[path] = repo.index[path] ?? "";
+        else delete index[path];
+        if (Object.prototype.hasOwnProperty.call(repo.workingTree, path)) {
+          workingTree[path] = repo.workingTree[path] ?? "";
+        } else {
+          delete workingTree[path];
+        }
+      }
+    } else if (!(path in current) && !(path in target)) {
+      if (Object.prototype.hasOwnProperty.call(repo.index, path)) index[path] = repo.index[path] ?? "";
+      if (Object.prototype.hasOwnProperty.call(repo.workingTree, path)) {
+        workingTree[path] = repo.workingTree[path] ?? "";
+      }
+    }
+  }
+
+  return { index, workingTree };
 }
 
 export function switchToBranch(
@@ -500,17 +544,12 @@ export function switchToBranch(
       message: `error: Your local changes to the following files would be overwritten by checkout:\n\t${path}\nPlease commit your changes or stash them before you switch branches.\nAborting`,
     };
   }
-  const current = headFiles(repo);
-  const untracked: FileMap = {};
-  for (const [path, content] of Object.entries(repo.workingTree)) {
-    if (!(path in current) && !(path in target)) untracked[path] = content;
-    else if (!(path in current) && options.force) untracked[path] = content;
-  }
+  const nextState = checkoutState(repo, target, options.force);
   const from = headCommitHash(repo);
   repo.branches[name] = branch;
   repo.head = { type: "branch", branch: name };
-  repo.index = { ...target };
-  repo.workingTree = { ...target, ...untracked };
+  repo.index = nextState.index;
+  repo.workingTree = nextState.workingTree;
   repo.conflicts = [];
   repo.mergeState = null;
   repo.rebaseState = null;
@@ -536,14 +575,10 @@ export function detachAtCommit(
     };
   }
   const from = headCommitHash(repo);
-  const current = headFiles(repo);
-  const untracked: FileMap = {};
-  for (const [path, content] of Object.entries(repo.workingTree)) {
-    if (!(path in current) && !(path in target.files)) untracked[path] = content;
-  }
+  const nextState = checkoutState(repo, target.files, options.force);
   repo.head = { type: "detached", commit: target.hash };
-  repo.index = { ...target.files };
-  repo.workingTree = { ...target.files, ...untracked };
+  repo.index = nextState.index;
+  repo.workingTree = nextState.workingTree;
   repo.conflicts = [];
   recordReflog(
     repo,

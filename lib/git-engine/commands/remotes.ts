@@ -279,6 +279,26 @@ export const push: CommandHandler = (ctx, args) => {
   if (!remoteName) return fail(ctx, `fatal: '${args.positional(0)}' does not appear to be a git repository`);
   const requestedRef = args.positional(1);
   const requestedTag = requestedRef ? ctx.repo.tags[requestedRef] : undefined;
+
+  if (args.has("--delete", "-d")) {
+    const refName = requestedRef;
+    if (!refName) return fail(ctx, "error: remote ref name required");
+    if (ctx.remote.branches[refName]) {
+      delete ctx.remote.branches[refName];
+      delete ctx.repo.remoteRefs[`${remoteName}/${refName}`];
+      say(ctx, `To ${remoteUrl(ctx)}`, "muted");
+      say(ctx, ` - [deleted]         ${refName}`, "warning");
+      return { ok: true };
+    }
+    if (ctx.remote.tags[refName]) {
+      delete ctx.remote.tags[refName];
+      say(ctx, `To ${remoteUrl(ctx)}`, "muted");
+      say(ctx, ` - [deleted]         ${refName}`, "warning");
+      return { ok: true };
+    }
+    return fail(ctx, `error: unable to delete '${refName}': remote ref does not exist`);
+  }
+
   if (requestedRef && requestedTag && !ctx.repo.branches[requestedRef]) {
     if (ctx.remote.tags[requestedRef] === requestedTag.commit) {
       success(ctx, "Everything up-to-date");
@@ -308,15 +328,6 @@ export const push: CommandHandler = (ctx, args) => {
   const branch = ctx.repo.branches[branchName];
   if (!branch) return fail(ctx, `error: src refspec ${branchName} does not match any`);
 
-  if (args.has("--delete", "-d")) {
-    if (!ctx.remote.branches[branchName]) return fail(ctx, `error: unable to delete '${branchName}': remote ref does not exist`);
-    delete ctx.remote.branches[branchName];
-    delete ctx.repo.remoteRefs[`${remoteName}/${branchName}`];
-    say(ctx, `To ${remoteUrl(ctx)}`, "muted");
-    say(ctx, ` - [deleted]         ${branchName}`, "warning");
-    return { ok: true };
-  }
-
   const localHash = branch.commit;
   const remoteHash = ctx.remote.branches[branchName] ?? null;
   const force = args.has("-f", "--force");
@@ -325,6 +336,10 @@ export const push: CommandHandler = (ctx, args) => {
 
   if (remoteHash && !force && !forceWithLease) {
     if (remoteHash === localHash) {
+      if (setUpstream) {
+        branch.upstream = `${remoteName}/${branchName}`;
+        success(ctx, `branch '${branchName}' set up to track '${remoteName}/${branchName}'.`);
+      }
       success(ctx, "Everything up-to-date");
       return { ok: true };
     }
@@ -346,10 +361,9 @@ export const push: CommandHandler = (ctx, args) => {
   }
 
   if (force || forceWithLease) {
-    const unknownRemote = remoteHash ? !ctx.repo.commits[remoteHash] : false;
-    if (forceWithLease && !unknownRemote) {
-      const known = ctx.repo.remoteRefs[`${remoteName}/${branchName}`];
-      if (known && known !== remoteHash) {
+    if (forceWithLease) {
+      const known = ctx.repo.remoteRefs[`${remoteName}/${branchName}`] ?? null;
+      if (known !== remoteHash) {
         return fail(
           ctx,
           " ! [rejected]        (stale info)\nerror: failed to push some refs\nhint: fetch first to see the current remote tip.",
